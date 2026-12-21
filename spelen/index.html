@@ -995,7 +995,7 @@ document.addEventListener("click",e=>{
  if(a==="reset"&&page==="records")return pop('<h2>Alles wissen?</h2><p>Verwijder alle lokale scores, instellingen en gespeelde puzzels van deze versie. Dit kan niet worden teruggedraaid.</p>'+button("confirmReset","Ja, wis deze gegevens","soft"));
  if(a==="confirmReset"&&page==="records"){
   $("#modal").close();profile=defaults();
-  try{localStorage.removeItem(key);persistent=true;$("#issue").textContent=""}catch{warn()}
+  try{localStorage.removeItem(key);window.WPMix.clearLocalResults();persistent=true;$("#issue").textContent=""}catch{warn()}
   return switchPage("solo");
  }
  if(page==="game"){
@@ -2400,6 +2400,11 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
     node(main,'p','Speel zelf of stuur de mix naar vrienden.');
   }
   window.WPMix={
+    clearLocalResults() {
+      cache={}; active=''; selected=[0,1,2]; tab='today';
+      for (const k of [key,'wp.letterkluis.day','wp.letterkluis.free']) localStorage.removeItem(k);
+      saved=true;
+    },
     today() {
       const day=cache[date()]||{}, values=games.map((_,i)=>day[i]).filter(points);
       return {count:values.length,total:values.reduce((sum,n)=>sum+n,0)};
