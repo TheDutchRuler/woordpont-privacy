@@ -2345,6 +2345,9 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
   if (typeof window==='undefined') { module.exports={encode,read,find,puzzleSeed}; return; }
 
   const games=[], hints=['Verander één letter per stap','Zoek drie groepen van vier','Zoek de verborgen woorden','Vul het gezegde aan','Verken Nederland en Vlaanderen','Kraak het woord in zes pogingen','Vind de code met logica'];
+  // Two and three stars, as in Daybook.kt.
+  const limits=[[60,100],[60,90],[60,90],[60,90],[60,100],[40,70],[65,100]];
+  const stars=(id,n)=>!points(n)?0:n>=limits[id][1]?3:n>=limits[id][0]?2:1;
   const ready=()=>games.filter(Boolean).length===hints.length;
   const date=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Amsterdam'}).format(new Date());
   let dlg, main, previous, epoch=0, selected=[0,1,2], active='', tab='today', cache={}, saved=true;
@@ -2428,10 +2431,24 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
     },modernSearch);
   }
   function completed() { window.dispatchEvent(new Event('wp-puzzle-finished')); }
+  // Stars only, so nobody who still has to play sees an answer.
+  function shareDay(day,row,sum) {
+    const done=games.map((_,id)=>id).filter(id=>points(row[id]));
+    const caption=new Intl.DateTimeFormat('nl-NL',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));
+    const link=/^https?:$/.test(location.protocol) && !window.FBInstant ? '\n\nSpeel dezelfde puzzels: '+location.origin+location.pathname+'#vandaag' : '';
+    const text='Woordpont · Dagpuzzels van '+caption+'\n'+(done.length===games.length?'Alle zeven klaar':done.length+' van '+games.length+' puzzels')+
+      ' met '+done.reduce((n,id)=>n+stars(id,row[id]),0)+' van 21 sterren\n\n'+done.map(id=>'⭐'.repeat(stars(id,row[id]))+' '+games[id].title).join('\n')+link;
+    deliver(text,()=>window.WPShareScore ? window.WPShareScore(sum,null,text) : navigator.share ? navigator.share({text}) : false);
+  }
   function share(code,summary,score) {
     const mix=read(code), names=mix.types.map(i=>games[i].title).join(' · ');
     const version=mix.modernSearch || mix.types.some(id=>id>=5) ? 'Gebruik de nieuwste versie van Woordpont voor deze mix.\n' : '';
     const text='Woordpont · Puzzelmix\n'+names+'\n'+summary+'\n\nMixcode '+code+'\n'+version+'Open Puzzelmix en kies Code invoeren.\nhttps://thedutchruler.github.io/woordpont-privacy/spelen/#mix='+code;
+    deliver(text,()=>Number.isInteger(score) && window.WPShareScore ? window.WPShareScore(score,code)
+      : score==null && window.WPInvite ? window.WPInvite(code)
+      : window.WPShare ? window.WPShare(text,code) : navigator.share ? navigator.share({text}) : false);
+  }
+  function deliver(text,send) {
     const fallback=()=>{
       if (!dlg) return;
       main.querySelector('.mxCopy')?.remove();
@@ -2441,10 +2458,7 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
       field.focus(); field.select();
     };
     try {
-      const job=Number.isInteger(score) && window.WPShareScore ? window.WPShareScore(score,code)
-        : score==null && window.WPInvite ? window.WPInvite(code)
-        : window.WPShare ? window.WPShare(text,code) : navigator.share ? navigator.share({text}) : fallback();
-      Promise.resolve(job).then(ok=>{ if (ok===false) fallback(); }).catch(e=>{ if (e?.name!=='AbortError') fallback(); });
+      Promise.resolve(send()).then(ok=>{ if (ok===false) fallback(); }).catch(e=>{ if (e?.name!=='AbortError') fallback(); });
     } catch (_) { fallback(); }
   }
   function board(code) {
@@ -2507,6 +2521,8 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
       node(main,'h3',count===games.length?'Alle zeven klaar!':count+' van '+games.length+' klaar');
       node(main,'p',count===games.length?'Samen '+sum+' van '+games.length*100+' punten. Morgen liggen er zeven nieuwe klaar.'
         : 'Elke dag zeven nieuwe puzzels. Kies zelf waar je begint.');
+      const fleet=window.WPFleet?.line();
+      if (fleet) button(main,fleet,()=>{ close(); window.WPFleet.open(); },'mxResume');
       const tiles=node(main,'div','','mxTiles');
       function daily(id) {
         if (day!==date()) return home('today');
@@ -2521,6 +2537,7 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
         const text=node(b,'span'); node(text,'strong',g.title); node(text,'small',hints[id]);
         node(b,'b',points(old[id])?old[id]+' pt':'›');
       });
+      if (count) button(main,'Deel je resultaat',()=>shareDay(day,old,sum),'mxSea');
       return;
     }
     node(main,'h3','Kies je puzzels');
@@ -2568,6 +2585,17 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
       cache={}; active=''; selected=[0,1,2]; tab='today';
       for (const k of [key,'wp.letterkluis.day','wp.letterkluis.free']) localStorage.removeItem(k);
       saved=true;
+    },
+    date, stars, titles:()=>games.map(g=>g.title),
+    /** The last week of daily points, in the notation of the game server. */
+    days() {
+      refresh();
+      const today=date(), first=new Date(Date.parse(today)-7*864e5).toISOString().slice(0,10), out={};
+      for (const day of Object.keys(cache).sort()) if (/^\d{4}-\d\d-\d\d$/.test(day) && day>=first && day<=today) {
+        const row=hints.map((_,id)=>points(cache[day]?.[id])?cache[day][id]:'');
+        if (row.some(x=>x!=='')) out[day]=row.join(',');
+      }
+      return out;
     },
     today() {
       const day=cache[date()]||{}, values=games.map((_,i)=>day[i]).filter(points);
@@ -3900,6 +3928,11 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
 </script><script>(() => {
   "use strict";
   function invitation() {
+    if (location.hash==="#vandaag") {
+      WPMix.open();
+      if (location.protocol!=="file:") window.history.replaceState(null,"",location.pathname+location.search);
+      return;
+    }
     const code = /^#mix=(M[A-Z0-9]{3}-[A-Z0-9]{3,4})$/i.exec(location.hash)?.[1];
     if (!code || !WPMix.read(code)) return;
     WPMix.open(code);
@@ -3915,11 +3948,11 @@ window.WPBank={"groups":{"decks":[[["Roofvogels",["buizerd","havik","valk","sper
     return true;
   };
   window.WPShareText = points => "Ik haalde "+points+" punten in Woordpont! "+location.origin+location.pathname;
-  window.WPShareScore = async (points,code) => {
+  window.WPShareScore = async (points,code,text) => {
     if (!navigator.share) return false;
     try {
       if (code) return await window.WPShare("Ik haalde "+points+" punten. Speel dezelfde puzzelmix! Code "+code,code);
-      await navigator.share({text:window.WPShareText(points)});
+      await navigator.share({text:text||window.WPShareText(points)});
       return true;
     } catch (e) { return e.name === "AbortError"; }
   };
